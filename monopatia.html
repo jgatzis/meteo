@@ -74,6 +74,7 @@ main{flex:1;position:relative;min-width:0}
     <label><input type="checkbox" id="f-path" checked><span class="sw" style="background:var(--path)"></span>Μονοπάτια</label>
     <label><input type="checkbox" id="f-track" checked><span class="sw" style="background:var(--track)"></span>Χωματόδρομοι</label>
     <label><input type="checkbox" id="f-bridleway" checked><span class="sw" style="background:var(--bridleway)"></span>Ιππασίας</label>
+    <label><input type="checkbox" id="f-unnamed" checked><span class="sw" style="background:#6b7280"></span>Χωρίς όνομα</label>
     <label><input type="checkbox" id="f-footway"><span class="sw" style="background:var(--footway)"></span>Πεζόδρομοι</label>
   </div>
   <div class="status" id="status" role="status" aria-live="polite">Γράψε μια περιοχή και πάτα Αναζήτηση.</div>
@@ -180,8 +181,9 @@ main{flex:1;position:relative;min-width:0}
       if (on.indexOf(w.type) < 0) return;
       if (routeOn && w.inRoute) return;
       if (!w.name){
+        if (!$("f-unnamed").checked) return;
         out.push({kind:"way", id:w.id, type:w.type, name:"", tags:w.tags, segs:[w.coords], km:w.km,
-          color:TYPES[w.type].color, weight:2, opacity:.55, dash:w.type==="track"?"6 4":null});
+          color:TYPES[w.type].color, weight:3, opacity:.9, dash:w.type==="track"?"6 4":null});
         return;
       }
       var key = w.type+"|"+w.name;
@@ -234,7 +236,8 @@ main{flex:1;position:relative;min-width:0}
   function summary(){
     if (!ways.length && !routes.length){ render(); setStatus("Δεν βρέθηκαν μονοπάτια εδώ. Δοκίμασε μεγαλύτερη ή άλλη περιοχή."); return; }
     var r = render();
-    setStatus("<b>"+r.named+"</b> μονοπάτια με όνομα ("+r.routes+" σηματοδοτημένες διαδρομές), <b>"+r.km.toFixed(1).replace(".",",")+" χλμ</b> συνολικά. Τα λεπτά ημιδιάφανα τμήματα δεν έχουν όνομα στο OpenStreetMap.");
+    var un = $("f-unnamed").checked ? "" : "";
+    setStatus("<b>"+r.named+"</b> μονοπάτια με όνομα ("+r.routes+" σηματοδοτημένες διαδρομές), <b>"+r.km.toFixed(1).replace(".",",")+" χλμ</b> συνολικά. Εμφανίζονται και τα τμήματα χωρίς όνομα (φίλτρο «Χωρίς όνομα»).");
   }
 
   function buildQuery(b){
@@ -379,7 +382,7 @@ main{flex:1;position:relative;min-width:0}
     var m = map.getBounds();
     loadTrails({south:m.getSouth(), north:m.getNorth(), west:m.getWest(), east:m.getEast()});
   });
-  ["route","path","track","bridleway","footway"].forEach(function(k){
+  ["route","unnamed","path","track","bridleway","footway"].forEach(function(k){
     $("f-"+k).addEventListener("change", function(){
       if (k==="footway" && this.checked && searchBox){
         var b = searchBox.getBounds();
