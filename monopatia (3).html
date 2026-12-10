@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Χάρτης μονοπατιών</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --bg:#f4f6f1; --panel:#ffffff; --ink:#1d2a22; --muted:#5d6b62; --line:#d9e0d6;
+  --accent:#1f6b4a; --accent-ink:#ffffff;
+  --path:#c2410c; --track:#8a6d1a; --bridleway:#6d28d9; --footway:#0e7490;
+  --font:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#121a15;--panel:#1b261f;--ink:#e6efe8;--muted:#9bab9f;--line:#2c3b31;--accent:#4cc38a;--accent-ink:#0b1a12;
+  --path:#fb923c;--track:#e0b84a;--bridleway:#a78bfa;--footway:#22d3ee}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--font);background:var(--bg);color:var(--ink);display:flex;height:100%}
+aside{width:340px;max-width:100%;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;z-index:2}
+header{padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0 0 10px;letter-spacing:.2px}
+form{display:flex;gap:6px}
+input[type=search]{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 10px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:focus-visible,input:focus-visible,a:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.here{margin-top:8px;width:100%}
+.filters{padding:12px 16px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;font-size:14px}
+.filters label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.sw{width:18px;height:4px;border-radius:2px;display:inline-block}
+.status{padding:10px 16px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line);min-height:40px}
+.status b{color:var(--ink)}
+.status.err{color:#b91c1c}
+#list{flex:1;overflow:auto;margin:0;padding:0;list-style:none}
+#list li{border-bottom:1px solid var(--line)}
+#list button{all:unset;box-sizing:border-box;display:flex;width:100%;padding:10px 16px;gap:10px;align-items:center;cursor:pointer}
+#list button:hover{background:var(--bg)}
+#list button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#list .n{flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere}
+#list .k{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.empty{padding:16px;font-size:13px;color:var(--muted)}
+footer{padding:8px 16px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
+footer a{color:var(--accent)}
+main{flex:1;position:relative;min-width:0}
+#map{position:absolute;inset:0}
+.leaflet-popup-content{font-family:var(--font);font-size:13px;line-height:1.45}
+.leaflet-popup-content h3{margin:0 0 4px;font-size:14px}
+.leaflet-popup-content dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
+.leaflet-popup-content dt{color:#666}
+.leaflet-popup-content dd{margin:0}
+@media (max-width:760px){
+  body{flex-direction:column}
+  aside{width:100%;height:46%;border-right:0;border-bottom:1px solid var(--line)}
+  main{flex:1}
+  .filters{grid-template-columns:1fr 1fr 1fr 1fr;font-size:13px}
+}
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Μονοπάτια της περιοχής</h1>
+    <form id="searchForm" role="search">
+      <input id="q" type="search" placeholder="π.χ. Όλυμπος, Πήλιο, Σέιχ Σου" value="Σέιχ Σου, Θεσσαλονίκη" aria-label="Περιοχή">
+      <button class="primary" type="submit">Αναζήτηση</button>
+    </form>
+    <button id="hereBtn" class="here" type="button">Φόρτωση μονοπατιών στην περιοχή που βλέπω</button>
+  </header>
+  <div class="filters" role="group" aria-label="Είδη μονοπατιών">
+    <label><input type="checkbox" id="f-path" checked><span class="sw" style="background:var(--path)"></span>Μονοπάτια</label>
+    <label><input type="checkbox" id="f-track" checked><span class="sw" style="background:var(--track)"></span>Χωματόδρομοι</label>
+    <label><input type="checkbox" id="f-bridleway" checked><span class="sw" style="background:var(--bridleway)"></span>Ιππασίας</label>
+    <label><input type="checkbox" id="f-footway"><span class="sw" style="background:var(--footway)"></span>Πεζόδρομοι</label>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite">Γράψε μια περιοχή και πάτα Αναζήτηση.</div>
+  <ul id="list"></ul>
+  <footer>Δεδομένα © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">συνεργάτες του OpenStreetMap</a></footer>
+</aside>
+<main><div id="map"></div></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+  var TYPES = {
+    path:      {label:"Μονοπάτι",      color:"#c2410c"},
+    track:     {label:"Χωματόδρομος",  color:"#8a6d1a"},
+    bridleway: {label:"Διαδρομή ιππασίας", color:"#6d28d9"},
+    footway:   {label:"Πεζόδρομος",    color:"#0e7490"}
+  };
+  var OVERPASS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter"
+  ];
+  var MAX_AREA_DEG2 = 0.25; // μέγιστο εμβαδόν περιοχής σε μοίρες²
+
+  var map = L.map("map", {zoomControl:true}).setView([40.6401, 22.9444], 13);
+  var osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom:19, attribution:"© OpenStreetMap"
+  });
+  var carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+    subdomains:"abcd", maxZoom:19, attribution:"© OpenStreetMap, © CARTO"
+  });
+  var topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+    subdomains:"abc", maxZoom:17, attribution:"© OpenStreetMap, © OpenTopoMap (CC-BY-SA)"
+  });
+  osm.addTo(map);
+  L.control.layers({"OpenStreetMap":osm, "CARTO":carto, "Ανάγλυφο":topo}, null, {position:"topright"}).addTo(map);
+
+  var areaLayer = L.layerGroup().addTo(map);
+  var trailLayer = L.layerGroup().addTo(map);
+  var trails = [];       // {id,type,name,tags,coords,km,line}
+  var searchBox = null;  // L.Rectangle της περιοχής
+
+  var $ = function(id){return document.getElementById(id)};
+  var statusEl = $("status"), listEl = $("list");
+
+  function setStatus(html, err){ statusEl.className = "status" + (err?" err":""); statusEl.innerHTML = html; }
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]}); }
+
+  function distKm(coords){
+    var R = 6371, d = 0;
+    for (var i=1;i<coords.length;i++){
+      var a=coords[i-1], b=coords[i];
+      var dLat=(b[0]-a[0])*Math.PI/180, dLon=(b[1]-a[1])*Math.PI/180;
+      var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+      d += 2*R*Math.asin(Math.sqrt(x));
+    }
+    return d;
+  }
+  function fmtKm(k){ return k < 1 ? Math.round(k*1000) + " μ" : k.toFixed(1).replace(".",",") + " χλμ"; }
+
+  var SAC = {
+    hiking:"Εύκολο πεζοπορικό", mountain_hiking:"Ορεινό πεζοπορικό",
+    demanding_mountain_hiking:"Απαιτητικό ορεινό", alpine_hiking:"Αλπικό",
+    demanding_alpine_hiking:"Απαιτητικό αλπικό", difficult_alpine_hiking:"Δύσκολο αλπικό"
+  };
+
+  function popupHtml(t){
+    var rows = [["Είδος", TYPES[t.type].label], ["Μήκος", fmtKm(t.km)]];
+    var g = t.tags;
+    if (g.surface) rows.push(["Επιφάνεια", g.surface]);
+    if (g.sac_scale) rows.push(["Δυσκολία", SAC[g.sac_scale] || g.sac_scale]);
+    if (g.trail_visibility) rows.push(["Ορατότητα", g.trail_visibility]);
+    if (g.tracktype) rows.push(["Τύπος δρόμου", g.tracktype]);
+    if (g.ref) rows.push(["Κωδικός", g.ref]);
+    var h = "<h3>" + esc(t.name || "Χωρίς όνομα") + "</h3><dl>";
+    rows.forEach(function(r){ h += "<dt>"+esc(r[0])+"</dt><dd>"+esc(r[1])+"</dd>"; });
+    h += "</dl><p style='margin:6px 0 0'><a href='https://www.openstreetmap.org/way/"+t.id+"' target='_blank' rel='noopener'>Άνοιγμα στο OpenStreetMap</a></p>";
+    return h;
+  }
+
+  function enabledTypes(){
+    return Object.keys(TYPES).filter(function(k){ return $("f-"+k).checked; });
+  }
+
+  function render(){
+    trailLayer.clearLayers();
+    listEl.innerHTML = "";
+    var on = enabledTypes();
+    var shown = trails.filter(function(t){ return on.indexOf(t.type) >= 0; });
+    var total = 0;
+    shown.forEach(function(t){
+      total += t.km;
+      t.line = L.polyline(t.coords, {color:TYPES[t.type].color, weight:t.type==="path"?4:3, opacity:.9,
+        dashArray: t.type==="track" ? "8 5" : null})
+        .bindPopup(popupHtml(t)).addTo(trailLayer);
+      t.line.on("mouseover", function(){ this.setStyle({weight:7}); });
+      t.line.on("mouseout", function(){ this.setStyle({weight:t.type==="path"?4:3}); });
+    });
+    var named = shown.filter(function(t){return t.name;}).sort(function(a,b){ return a.name.localeCompare(b.name, "el"); });
+    if (!named.length){
+      listEl.innerHTML = "<li class='empty'>Δεν υπάρχουν μονοπάτια με όνομα σε αυτή την περιοχή.</li>";
+    }
+    named.forEach(function(t){
+      var li = document.createElement("li");
+      var b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = "<span class='sw' style='background:"+TYPES[t.type].color+"'></span><span class='n'>"+esc(t.name)+"</span><span class='k'>"+fmtKm(t.km)+"</span>";
+      b.addEventListener("click", function(){
+        map.fitBounds(t.line.getBounds(), {maxZoom:17, padding:[40,40]});
+        t.line.openPopup();
+      });
+      li.appendChild(b); listEl.appendChild(li);
+    });
+    return {count:shown.length, km:total, named:named.length};
+  }
+
+  function summary(){
+    var r = render();
+    if (!trails.length){ setStatus("Δεν βρέθηκαν μονοπάτια εδώ. Δοκίμασε μεγαλύτερη ή άλλη περιοχή."); return; }
+    setStatus("<b>"+r.count+"</b> τμήματα, <b>"+r.km.toFixed(1).replace(".",",")+" χλμ</b> συνολικά, "+r.named+" με όνομα.");
+  }
+
+  function buildQuery(b){
+    var bb = b.south.toFixed(5)+","+b.west.toFixed(5)+","+b.north.toFixed(5)+","+b.east.toFixed(5);
+    var hw = ["path","track","bridleway"];
+    var q = "[out:json][timeout:40];(" +
+      'way["highway"~"^(' + hw.join("|") + ')$"]('+bb+');';
+    if ($("f-footway").checked){
+      q += 'way["highway"="footway"]["footway"!~"^(sidewalk|crossing)$"]('+bb+');';
+    }
+    return q + ");out tags geom;";
+  }
+
+  async function overpass(query){
+    var lastErr;
+    for (var i=0;i<OVERPASS.length;i++){
+      try{
+        var res = await fetch(OVERPASS[i], {method:"POST", body:"data="+encodeURIComponent(query),
+          headers:{"Content-Type":"application/x-www-form-urlencoded"}});
+        var txt = await res.text();
+        if (!res.ok) throw new Error("HTTP "+res.status);
+        if (txt.trim().charAt(0) !== "{"){
+          var m = txt.match(/(?:runtime error|rate_limited|Too Many Requests|timed out)[^<]*/i);
+          throw new Error(m ? m[0].trim() : "μη έγκυρη απάντηση");
+        }
+        var data = JSON.parse(txt);
+        if (data.remark && !data.elements.length) throw new Error(data.remark);
+        return data;
+      }catch(e){ lastErr = e; }
+    }
+    throw lastErr;
+  }
+
+  async function loadTrails(b){
+    var area = Math.abs((b.north-b.south)*(b.east-b.west));
+    if (area > MAX_AREA_DEG2){
+      setStatus("Η περιοχή είναι πολύ μεγάλη. Κάνε μεγέθυνση ή γράψε πιο συγκεκριμένο όνομα.", true);
+      return;
+    }
+    if (searchBox) areaLayer.removeLayer(searchBox);
+    searchBox = L.rectangle([[b.south,b.west],[b.north,b.east]], {color:"#1f6b4a", weight:1.5, fill:false, dashArray:"4 4"}).addTo(areaLayer);
+    setStatus("Φορτώνω μονοπάτια…");
+    try{
+      var data = await overpass(buildQuery(b));
+      trails = data.elements.filter(function(e){ return e.type==="way" && e.geometry && e.geometry.length>1; }).map(function(e){
+        var coords = e.geometry.map(function(p){ return [p.lat,p.lon]; });
+        var tags = e.tags || {};
+        return {id:e.id, type:tags.highway, name:tags.name || tags["name:el"] || tags.ref || "", tags:tags, coords:coords, km:distKm(coords)};
+      }).filter(function(t){ return TYPES[t.type]; });
+      summary();
+    }catch(e){
+      setStatus("Δεν φορτώθηκαν τα δεδομένα ("+esc(e.message)+"). Έλεγξε τη σύνδεση και δοκίμασε ξανά.", true);
+    }
+  }
+
+  function pointBox(lat, lon){
+    return {south:lat-0.04, north:lat+0.04, west:lon-0.06, east:lon+0.06};
+  }
+
+  async function geocode(text){
+    var errs = [];
+    var q = encodeURIComponent(text);
+    // 1. Nominatim
+    try{
+      var res = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=el&q="+q);
+      if (!res.ok) throw new Error("HTTP "+res.status);
+      var r = await res.json();
+      if (!r.length) return null;
+      var bb = r[0].boundingbox.map(Number); // south, north, west, east
+      return {south:bb[0], north:bb[1], west:bb[2], east:bb[3]};
+    }catch(e){ errs.push("Nominatim: "+e.message); }
+    // 2. Photon
+    try{
+      var res2 = await fetch("https://photon.komoot.io/api/?limit=1&q="+q);
+      if (!res2.ok) throw new Error("HTTP "+res2.status);
+      var j = await res2.json();
+      var f = j.features && j.features[0];
+      if (!f) return null;
+      var ex = f.properties.extent; // minLon, maxLat, maxLon, minLat
+      if (ex) return {west:ex[0], north:ex[1], east:ex[2], south:ex[3]};
+      return pointBox(f.geometry.coordinates[1], f.geometry.coordinates[0]);
+    }catch(e){ errs.push("Photon: "+e.message); }
+    // 3. Open-Meteo
+    try{
+      var res3 = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=el&name="+q);
+      if (!res3.ok) throw new Error("HTTP "+res3.status);
+      var k = await res3.json();
+      if (!k.results || !k.results.length) return null;
+      return pointBox(k.results[0].latitude, k.results[0].longitude);
+    }catch(e){ errs.push("Open-Meteo: "+e.message); }
+    throw new Error(errs.join(" | "));
+  }
+
+  async function search(text){
+    setStatus("Αναζητώ την περιοχή…");
+    try{
+      var b = await geocode(text);
+      if (!b){ setStatus("Δεν βρέθηκε η περιοχή «"+esc(text)+"». Δοκίμασε άλλη γραφή.", true); return; }
+      if ((b.north-b.south) < 0.02){ var c=(b.north+b.south)/2; b.north=c+0.02; b.south=c-0.02; }
+      if ((b.east-b.west) < 0.03){ var d=(b.east+b.west)/2; b.east=d+0.03; b.west=d-0.03; }
+      map.fitBounds([[b.south,b.west],[b.north,b.east]]);
+      await loadTrails(b);
+    }catch(e){
+      setStatus("Η αναζήτηση περιοχής απέτυχε ("+esc(e.message)+"). Μετακίνησε τον χάρτη στην περιοχή που θέλεις και πάτα «Φόρτωση μονοπατιών στην περιοχή που βλέπω».", true);
+    }
+  }
+
+  $("searchForm").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var t = $("q").value.trim();
+    if (t) search(t);
+  });
+  $("hereBtn").addEventListener("click", function(){
+    var m = map.getBounds();
+    loadTrails({south:m.getSouth(), north:m.getNorth(), west:m.getWest(), east:m.getEast()});
+  });
+  ["path","track","bridleway","footway"].forEach(function(k){
+    $("f-"+k).addEventListener("change", function(){
+      if (k==="footway" && this.checked && searchBox){
+        var b = searchBox.getBounds();
+        loadTrails({south:b.getSouth(), north:b.getNorth(), west:b.getWest(), east:b.getEast()});
+        return;
+      }
+      if (trails.length) summary();
+    });
+  });
+
+  // Αρχική προβολή: Σέιχ Σου, χωρίς αναζήτηση διεύθυνσης
+  var start = {south:40.64, north:40.71, west:22.94, east:23.04};
+  map.fitBounds([[start.south,start.west],[start.north,start.east]]);
+  loadTrails(start);
+})();
+</script>
+</body>
+</html>
